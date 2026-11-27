@@ -9,7 +9,7 @@
 const float FPS = 60.0f;
 
 int main() {
-    //inicializando o allegro e os addons
+    // inicializando o allegro e os addons
     al_init();
     al_init_image_addon();
     al_install_keyboard();
@@ -22,7 +22,7 @@ int main() {
     ALLEGRO_TIMER *timer = al_create_timer(1.0 / FPS);
     ALLEGRO_EVENT_QUEUE *fila_eventos = al_create_event_queue();
     
-    //carregando os recursos (sprites e tileset)
+    // carregando os recursos (sprites e tileset)
     ALLEGRO_BITMAP *spritesheet = al_load_bitmap("sprites.png"); 
     ALLEGRO_BITMAP *tileset = al_load_bitmap(CAMINHO_TILESET);
     
@@ -31,10 +31,12 @@ int main() {
         return -1;
     }
 
-    // inicializando o primeiro mapa
-    bool usando_mapa1 = true;
-    Mapa *mapa_atual = mapa_carregar(CAMINHO_MAPA1, tileset);
-    if (!mapa_atual) {
+    // inicializando a lista encadeada com todos os mapas
+    ListaNiveis niveis;
+    if (!lista_niveis_carregar(&niveis, tileset)) {
+        printf("erro: falha ao carregar a lista de niveis!\n");
+        al_destroy_bitmap(tileset);
+        al_destroy_bitmap(spritesheet);
         return -1; 
     }
     
@@ -59,53 +61,37 @@ int main() {
         ALLEGRO_EVENT evento;
         al_wait_for_event(fila_eventos, &evento);
         
-        if (evento.type == ALLEGRO_EVENT_DISPLAY_CLOSE){
+        if (evento.type == ALLEGRO_EVENT_DISPLAY_CLOSE) {
             rodando = false;
         }
         else if (evento.type == ALLEGRO_EVENT_KEY_DOWN) {
             
-            // tecla m: troca de cenario manualmente
+            // tecla M: avanca para o proximo mapa da lista
             if (evento.keyboard.keycode == ALLEGRO_KEY_M) {
-                mapa_liberar(mapa_atual);
-                
-                if (usando_mapa1) {
-                    mapa_atual = mapa_carregar(CAMINHO_MAPA2, tileset);
-                    usando_mapa1 = false;
-                } else {
-                    mapa_atual = mapa_carregar(CAMINHO_MAPA1, tileset);
-                    usando_mapa1 = true;
-                }
-                
-                if (!mapa_atual) {
-                    printf("erro ao carregar o novo mapa!\n");
-                    rodando = false;
+                if (!lista_niveis_proximo(&niveis)) {
+                    // se chegou no ultimo mapa, volta para o primeiro
+                    niveis.atual = niveis.inicio;
                 }
             }
             
-            // tecla r: recarrega o txt do mapa atual (hot-reloadzin)
+            // tecla R: recarrega todos os arquivos txt dos mapas (hot-reload)
             else if (evento.keyboard.keycode == ALLEGRO_KEY_R) {
-                mapa_liberar(mapa_atual);
+                lista_niveis_liberar(&niveis);
                 
-                if (usando_mapa1) {
-                    mapa_atual = mapa_carregar(CAMINHO_MAPA1, tileset);
-                } else {
-                    mapa_atual = mapa_carregar(CAMINHO_MAPA2, tileset);
-                }
-                
-                if (!mapa_atual) {
-                    printf("erro ao recarregar o mapa atual!\n");
+                if (!lista_niveis_carregar(&niveis, tileset)) {
+                    printf("erro ao recarregar os mapas!\n");
                     rodando = false;
                 } else {
-                    printf("mapa atualizado com as mudancas do txt!\n");
+                    printf("todos os mapas foram atualizados com as mudancas dos txts!\n");
                 }
             }
         }
-        else if (evento.type == ALLEGRO_EVENT_TIMER){
+        else if (evento.type == ALLEGRO_EVENT_TIMER) {
             ALLEGRO_KEYBOARD_STATE teclado;
             al_get_keyboard_state(&teclado);
             
-            // atualiza a posicao e animacao do boneco
-            atualizar_personagem(&player, &teclado, &contador_animacao, VELOCIDADE_ANIMACAO, mapa_atual);
+            // atualiza a posicao e animacao do boneco usando o mapa do nivel atual
+            atualizar_personagem(&player, &teclado, &contador_animacao, VELOCIDADE_ANIMACAO, niveis.atual->mapa);
             
             // --- logica de transicao de mapa pelas bordas ---
             bool trocar_mapa = false;
@@ -131,22 +117,11 @@ int main() {
                 trocar_mapa = true;
             }
 
-            // se bateu na borda, troca o cenario
+            // se bateu na borda, avanca para o proximo cenario da lista
             if (trocar_mapa) {
-                mapa_liberar(mapa_atual);
-                
-                // inverte o mapa atual
-                usando_mapa1 = !usando_mapa1; 
-                
-                if (usando_mapa1) {
-                    mapa_atual = mapa_carregar(CAMINHO_MAPA1, tileset);
-                } else {
-                    mapa_atual = mapa_carregar(CAMINHO_MAPA2, tileset);
-                }
-                
-                if (!mapa_atual) {
-                    printf("erro ao carregar mapa durante a transicao!\n");
-                    rodando = false;
+                if (!lista_niveis_proximo(&niveis)) {
+                    // volta ao inicio ao terminar o ultimo mapa
+                    niveis.atual = niveis.inicio;
                 }
             }
             // ----------------------------------------
@@ -155,11 +130,11 @@ int main() {
         }
 
         // renderizacao na tela
-        if (redesenhar && al_is_event_queue_empty(fila_eventos)){
+        if (redesenhar && al_is_event_queue_empty(fila_eventos)) {
             redesenhar = false;
             
-            // desenha o fundo (mapa) primeiro
-            mapa_desenhar(mapa_atual);
+            // desenha o mapa do nivel atual
+            mapa_desenhar(niveis.atual->mapa);
             
             // desenha o player por cima
             desenhar_personagem(&player, spritesheet);
@@ -169,7 +144,7 @@ int main() {
     }
 
     // limpando tudo e liberando memoria
-    mapa_liberar(mapa_atual);
+    lista_niveis_liberar(&niveis);
     al_destroy_bitmap(tileset);
     al_destroy_bitmap(spritesheet);
     al_destroy_timer(timer);
