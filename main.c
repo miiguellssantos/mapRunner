@@ -5,8 +5,10 @@
 #include <allegro5/allegro_image.h>
 #include <allegro5/allegro_font.h>
 #include <allegro5/allegro_ttf.h>
+#include <curl/curl.h>
 #include "personagem/personagem.h"
 #include "mapa/mapa.h"
+#include "inimigo/inimigo.h"
 
 const float FPS = 60.0f;
 
@@ -16,17 +18,18 @@ const float FPS = 60.0f;
 #define BAU_TAMANHO TILE_SIZE
 
 int main() {
-    // inicializando o allegro e os addons
+    // inicializando o allegro, os addons e o cURL
     al_init();
     al_init_image_addon();
     al_init_font_addon();
     al_init_ttf_addon();
     al_install_keyboard();
+    curl_global_init(CURL_GLOBAL_DEFAULT);
     al_set_new_display_flags(ALLEGRO_OPENGL | ALLEGRO_WINDOWED);
 
     // usa as configs do mapa.h pra criar a janela do game
     ALLEGRO_DISPLAY *display = al_create_display(LARGURA_JANELA, ALTURA_JANELA);
-    al_set_window_title(display, "Jogo Integrado - Mapa e Personagem");
+    al_set_window_title(display, "Jogo Integrado - Mapa, Personagem e Inimigos");
 
     ALLEGRO_TIMER *timer = al_create_timer(1.0 / FPS);
     ALLEGRO_EVENT_QUEUE *fila_eventos = al_create_event_queue();
@@ -61,11 +64,17 @@ int main() {
     Personagem player;
     inicializar_personagem(&player);
 
+    // inicializando os inimigos baixando sprites da PokeAPI
+    printf("Baixando sprites dos inimigos da PokeAPI...\n");
+    Inimigo inimigos[MAX_INIMIGOS];
+    inicializar_inimigos(inimigos, MAX_INIMIGOS);
+
     int contador_animacao = 0;
     const int VELOCIDADE_ANIMACAO = 8;
     bool rodando = true;
     bool redesenhar = true;
     bool venceu = false;
+    bool game_over = false;
 
     al_start_timer(timer);
 
@@ -100,57 +109,61 @@ int main() {
             }
         }
         else if (evento.type == ALLEGRO_EVENT_TIMER) {
-            if (!venceu) {
-            ALLEGRO_KEYBOARD_STATE teclado;
-            al_get_keyboard_state(&teclado);
+            if (!venceu && !game_over) {
+                ALLEGRO_KEYBOARD_STATE teclado;
+                al_get_keyboard_state(&teclado);
 
-            // atualiza a posicao e animacao do boneco usando o mapa do nivel atual
-            atualizar_personagem(&player, &teclado, &contador_animacao, VELOCIDADE_ANIMACAO, niveis.atual->mapa);
+                // atualiza a posicao e animacao do boneco usando o mapa do nivel atual
+                atualizar_personagem(&player, &teclado, &contador_animacao, VELOCIDADE_ANIMACAO, niveis.atual->mapa);
 
-            // --- logica de transicao de mapa pelas bordas ---
+                // atualiza a movimentacao dos inimigos e verifica colisao com o player
+                atualizar_inimigos(inimigos, MAX_INIMIGOS, player.x, player.y, SPRITE_LARGURA, SPRITE_ALTURA, &game_over);
+                if (game_over) {
+                    printf("GAME OVER! Voce encostou em um Pokemon selvagem!\n");
+                }
 
-            bool trocar_mapa = false;
-            bool voltar_mapa = false;
+                // --- logica de transicao de mapa pelas bordas ---
+                bool trocar_mapa = false;
+                bool voltar_mapa = false;
 
-            if (player.x > LARGURA_JANELA) {
-                // saiu pela direita, aparece na esquerda
-                player.x = -SPRITE_LARGURA + player.velocidade;
-                trocar_mapa = true;
-            }
-            else if (player.x + SPRITE_LARGURA < 0) {
-                // saiu pela esquerda, aparece na direita
-                player.x = LARGURA_JANELA - player.velocidade;
-                trocar_mapa = true;
-                voltar_mapa = true;
-            }
+                if (player.x > LARGURA_JANELA) {
+                    // saiu pela direita, aparece na esquerda
+                    player.x = -SPRITE_LARGURA + player.velocidade;
+                    trocar_mapa = true;
+                }
+                else if (player.x + SPRITE_LARGURA < 0) {
+                    // saiu pela esquerda, aparece na direita
+                    player.x = LARGURA_JANELA - player.velocidade;
+                    trocar_mapa = true;
+                    voltar_mapa = true;
+                }
 
-            // se bateu na borda, troca o cenario da lista
-            if (trocar_mapa) {
-                if (voltar_mapa) {
-                    if (!lista_niveis_anterior(&niveis)) {
-                        // se chegou no primeiro mapa, permanece nele
-                        player.x = 0;
+                // se bateu na borda, troca o cenario da lista
+                if (trocar_mapa) {
+                    if (voltar_mapa) {
+                        if (!lista_niveis_anterior(&niveis)) {
+                            // se chegou no primeiro mapa, permanece nele
+                            player.x = 0;
+                        }
+                    }
+                    else {
+                        if (!lista_niveis_proximo(&niveis)) {
+                            // se chegou no ultimo mapa, permanece nele
+                            player.x = LARGURA_JANELA - SPRITE_LARGURA;
+                        }
                     }
                 }
-                else {
-                    if (!lista_niveis_proximo(&niveis)) {
-                        // se chegou no ultimo mapa, permanece nele
-                        player.x = LARGURA_JANELA - SPRITE_LARGURA;
+                // ----------------------------------------
+
+                // Verifica se o jogador chegou ao bau no ultimo nivel.
+                if (niveis.atual->proximo == NULL) {
+                    if (player.x < BAU_X + BAU_TAMANHO && player.x + SPRITE_LARGURA > BAU_X &&
+                        player.y < BAU_Y + BAU_TAMANHO && player.y + SPRITE_ALTURA > BAU_Y) {
+                        printf("PARABENS! VOCE ENCONTROU O BAU E VENCEU O JOGO!\n");
+                        venceu = true;
                     }
                 }
             }
-
-            // ----------------------------------------
-
-            // Verifica se o jogador chegou ao bau no ultimo nivel.
-            if (niveis.atual->proximo == NULL) {
-
-            if (player.x < BAU_X + BAU_TAMANHO && player.x + SPRITE_LARGURA > BAU_X && player.y < BAU_Y + BAU_TAMANHO && player.y + SPRITE_ALTURA > BAU_Y){
-                printf("PARABENS! VOCE ENCONTROU O BAU E VENCEU O JOGO!\n");
-                venceu = true;
-            }
-        }
-    }
             redesenhar = true;
         }
 
@@ -159,18 +172,32 @@ int main() {
             redesenhar = false;
 
             if (venceu) {
-                 // Tela de vitoria
-                 al_clear_to_color(al_map_rgb(150, 145, 190));
+                // Tela de vitoria
+                al_clear_to_color(al_map_rgb(150, 145, 190));
 
-                 al_draw_text(
+                al_draw_text(
                     fonte_vitoria,
                     al_map_rgb(255, 255, 255),
                     LARGURA_JANELA / 2,
                     ALTURA_JANELA / 2 - al_get_font_line_height(fonte_vitoria) / 2,
                     ALLEGRO_ALIGN_CENTRE,
                     "Voce venceu!"
-              );
-            } else {
+                );
+            } 
+            else if (game_over) {
+                // Tela de derrota ao encostar em um inimigo
+                al_clear_to_color(al_map_rgb(180, 40, 40));
+
+                al_draw_text(
+                    fonte_vitoria,
+                    al_map_rgb(255, 255, 255),
+                    LARGURA_JANELA / 2,
+                    ALTURA_JANELA / 2 - al_get_font_line_height(fonte_vitoria) / 2,
+                    ALLEGRO_ALIGN_CENTRE,
+                    "Game Over!"
+                );
+            } 
+            else {
                 // desenha o mapa do nivel atual
                 mapa_desenhar(niveis.atual->mapa);
 
@@ -179,14 +206,16 @@ int main() {
                     al_draw_scaled_bitmap(bau, 0, 0, al_get_bitmap_width(bau), al_get_bitmap_height(bau), BAU_X, BAU_Y, BAU_TAMANHO, BAU_TAMANHO, 0);
                 }
 
-            // desenha o player por cima
-            desenhar_personagem(&player, spritesheet);
-    }
+                // desenha o player e os inimigos por cima
+                desenhar_personagem(&player, spritesheet);
+                desenhar_inimigos(inimigos, MAX_INIMIGOS);
+            }
             al_flip_display();
         }
     }
 
     // limpando tudo e liberando memoria
+    destruir_inimigos(inimigos, MAX_INIMIGOS);
     lista_niveis_liberar(&niveis);
     al_destroy_bitmap(tileset);
     al_destroy_bitmap(spritesheet);
@@ -195,6 +224,7 @@ int main() {
     al_destroy_timer(timer);
     al_destroy_event_queue(fila_eventos);
     al_destroy_display(display);
+    curl_global_cleanup();
 
     return 0;
 }
