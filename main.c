@@ -3,15 +3,24 @@
 #include <stdbool.h>
 #include <allegro5/allegro.h>
 #include <allegro5/allegro_image.h>
+#include <allegro5/allegro_font.h>
+#include <allegro5/allegro_ttf.h>
 #include "personagem/personagem.h"
 #include "mapa/mapa.h"
 
 const float FPS = 60.0f;
 
+// Posicao do bau no quinto mapa
+#define BAU_X (25 * TILE_SIZE)
+#define BAU_Y (9 * TILE_SIZE)
+#define BAU_TAMANHO TILE_SIZE
+
 int main() {
     // inicializando o allegro e os addons
     al_init();
     al_init_image_addon();
+    al_init_font_addon();
+    al_init_ttf_addon();
     al_install_keyboard();
     al_set_new_display_flags(ALLEGRO_OPENGL | ALLEGRO_WINDOWED);
 
@@ -22,12 +31,15 @@ int main() {
     ALLEGRO_TIMER *timer = al_create_timer(1.0 / FPS);
     ALLEGRO_EVENT_QUEUE *fila_eventos = al_create_event_queue();
 
-    // carregando os recursos (sprites e tileset)
+    // carregando os recursos (sprites, tileset e objetivo)
     ALLEGRO_BITMAP *spritesheet = al_load_bitmap("sprites.png");
     ALLEGRO_BITMAP *tileset = al_load_bitmap(CAMINHO_TILESET);
+    ALLEGRO_BITMAP *bau = al_load_bitmap("imagens/bau.png");
 
-    if (!spritesheet || !tileset) {
-        printf("erro: falha ao carregar imagens (spritesheet ou tileset).\n");
+    ALLEGRO_FONT *fonte_vitoria = al_load_ttf_font("C:/Windows/Fonts/arialbd.ttf", 48, 0);
+
+    if (!spritesheet || !tileset || !bau || !fonte_vitoria) {
+        printf("erro: falha ao carregar imagens (spritesheet, tileset, objetivo) ou fonte.\n");
         return -1;
     }
 
@@ -53,6 +65,7 @@ int main() {
     const int VELOCIDADE_ANIMACAO = 8;
     bool rodando = true;
     bool redesenhar = true;
+    bool venceu = false;
 
     al_start_timer(timer);
 
@@ -87,6 +100,7 @@ int main() {
             }
         }
         else if (evento.type == ALLEGRO_EVENT_TIMER) {
+            if (!venceu) {
             ALLEGRO_KEYBOARD_STATE teclado;
             al_get_keyboard_state(&teclado);
 
@@ -128,6 +142,15 @@ int main() {
 
             // ----------------------------------------
 
+            // Verifica se o jogador chegou ao bau no ultimo nivel.
+            if (niveis.atual->proximo == NULL) {
+
+            if (player.x < BAU_X + BAU_TAMANHO && player.x + SPRITE_LARGURA > BAU_X && player.y < BAU_Y + BAU_TAMANHO && player.y + SPRITE_ALTURA > BAU_Y){
+                printf("PARABENS! VOCE ENCONTROU O BAU E VENCEU O JOGO!\n");
+                venceu = true;
+            }
+        }
+    }
             redesenhar = true;
         }
 
@@ -135,12 +158,30 @@ int main() {
         if (redesenhar && al_is_event_queue_empty(fila_eventos)) {
             redesenhar = false;
 
-            // desenha o mapa do nivel atual
-            mapa_desenhar(niveis.atual->mapa);
+            if (venceu) {
+                 // Tela de vitoria
+                 al_clear_to_color(al_map_rgb(150, 145, 190));
+
+                 al_draw_text(
+                    fonte_vitoria,
+                    al_map_rgb(255, 255, 255),
+                    LARGURA_JANELA / 2,
+                    ALTURA_JANELA / 2 - al_get_font_line_height(fonte_vitoria) / 2,
+                    ALLEGRO_ALIGN_CENTRE,
+                    "Voce venceu!"
+              );
+            } else {
+                // desenha o mapa do nivel atual
+                mapa_desenhar(niveis.atual->mapa);
+
+                // Desenha o bau somente no ultimo nivel.
+                if (niveis.atual->proximo == NULL) {
+                    al_draw_scaled_bitmap(bau, 0, 0, al_get_bitmap_width(bau), al_get_bitmap_height(bau), BAU_X, BAU_Y, BAU_TAMANHO, BAU_TAMANHO, 0);
+                }
 
             // desenha o player por cima
             desenhar_personagem(&player, spritesheet);
-
+    }
             al_flip_display();
         }
     }
@@ -149,6 +190,8 @@ int main() {
     lista_niveis_liberar(&niveis);
     al_destroy_bitmap(tileset);
     al_destroy_bitmap(spritesheet);
+    al_destroy_bitmap(bau);
+    al_destroy_font(fonte_vitoria);
     al_destroy_timer(timer);
     al_destroy_event_queue(fila_eventos);
     al_destroy_display(display);
