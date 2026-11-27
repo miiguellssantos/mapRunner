@@ -161,6 +161,27 @@ int lista_niveis_proximo(ListaNiveis* lista) {
     return 1;
 }
 
+// Volta para o nível anterior.
+int lista_niveis_anterior(ListaNiveis* lista) {
+    if (!lista || !lista->inicio || !lista->atual)
+        return 0;
+
+    // Se já está no primeiro nível, não pode voltar.
+    if (lista->atual == lista->inicio)
+        return 0;
+
+    NoNivel* auxiliar = lista->inicio;
+
+    // Procura o nó que aponta para o nível atual.
+    while (auxiliar->proximo != lista->atual) {
+        auxiliar = auxiliar->proximo;
+    }
+
+    lista->atual = auxiliar;
+
+    return 1;
+}
+
 // Libera os mapas e os nós que formam a lista encadeada.
 void lista_niveis_liberar(ListaNiveis* lista) {
     if (!lista)

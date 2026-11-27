@@ -27,7 +27,7 @@
 #define TOTAL_MAPAS 5
 
 // ---------- tipos de bloco ----------
- 
+
 #define TILE_CHAO   0
 #define TILE_PAREDE 1
 #define TILE_AGUA   2
@@ -57,13 +57,14 @@ typedef struct {
     NoNivel* atual;
 } ListaNiveis;
 // A lista guarda o primeiro nível e o nível que está sendo jogado
- 
+
 // Funções para carregar, desenhar e liberar um mapa.
 Mapa *mapa_carregar(const char* arquivo_txt, ALLEGRO_BITMAP* tileset);
 void mapa_desenhar(const Mapa* mapa);
 void mapa_liberar(Mapa* mapa);
 
-// Funções para carregar os cinco níveis, avançar e liberar a lista.
+// Funções para carregar os cinco níveis, avançar, voltar e liberar a lista.
 int lista_niveis_carregar(ListaNiveis* lista, ALLEGRO_BITMAP* tileset);
 int lista_niveis_proximo(ListaNiveis* lista);
+int lista_niveis_anterior(ListaNiveis* lista);
 void lista_niveis_liberar(ListaNiveis* lista);
